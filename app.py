@@ -22,7 +22,7 @@ from modules.score_engine import (
 )
 from modules.ai_explainer import explain_issues
 from modules.nl_rule_parser import parse_natural_language_rules
-
+from modules.pdf_report import generate_pdf_report
 
 # ---------------------------------------------------------------------------
 # Page configuration
@@ -1001,18 +1001,50 @@ if uploaded_file is not None:
         # ==============================================================
         # Export
         # ==============================================================
+        # render_section("Export", "download")
+
+        # export_data = {
+        #     "quality_scores": quality_scores,
+        #     "dataset_summary": dataset_summary,
+        #     "rules": rules,
+        #     "validation_results": validation_results,
+        #     "results_summary": results_summary,
+        #     "profile_overview": profile["overview"],
+        # }
+
+        # dl1, dl2 = st.columns(2)
+        # with dl1:
+        #     st.download_button(
+        #         label="Download Full Report (JSON)",
+        #         data=json.dumps(export_data, indent=2, default=str),
+        #         file_name="data_quality_report.json",
+        #         mime="application/json",
+        #         use_container_width=True,
+        #     )
+        # with dl2:
+        #     results_df = pd.DataFrame(validation_results)
+        #     st.download_button(
+        #         label="Download Validation Results (CSV)",
+        #         data=results_df.to_csv(index=False),
+        #         file_name="validation_results.csv",
+        #         mime="text/csv",
+        #         use_container_width=True,
+        #     )
         render_section("Export", "download")
 
         export_data = {
-            "quality_scores": quality_scores,
-            "dataset_summary": dataset_summary,
-            "rules": rules,
-            "validation_results": validation_results,
-            "results_summary": results_summary,
-            "profile_overview": profile["overview"],
+        "quality_scores": res["quality_scores"],
+        "dataset_summary": res["dataset_summary"],
+        "rules": res["rules"],
+        "validation_results": res["validation_results"],
+        "results_summary": res["results_summary"],
+        "profile_overview": res["profile"]["overview"],
         }
 
-        dl1, dl2 = st.columns(2)
+        pdf_file = generate_pdf_report(export_data)
+
+        dl1, dl2, dl3 = st.columns(3)
+
         with dl1:
             st.download_button(
                 label="Download Full Report (JSON)",
@@ -1021,6 +1053,7 @@ if uploaded_file is not None:
                 mime="application/json",
                 use_container_width=True,
             )
+
         with dl2:
             results_df = pd.DataFrame(validation_results)
             st.download_button(
@@ -1028,6 +1061,15 @@ if uploaded_file is not None:
                 data=results_df.to_csv(index=False),
                 file_name="validation_results.csv",
                 mime="text/csv",
+                use_container_width=True,
+            )
+
+        with dl3:
+            st.download_button(
+                label="Download PDF Report",
+                data=pdf_file,
+                file_name="data_quality_report.pdf",
+                mime="application/pdf",
                 use_container_width=True,
             )
 
