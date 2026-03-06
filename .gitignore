@@ -1,0 +1,62 @@
+# Python cache
+
+**pycache**/
+*.pyc
+*.pyo
+*.pyd
+*.pyc.*
+
+# Virtual environments
+
+venv/
+env/
+.venv/
+ENV/
+
+# Environment variables / secrets
+
+.env
+.env.*
+secrets.toml
+
+# Streamlit secrets (if stored locally)
+
+.streamlit/secrets.toml
+
+# Logs
+
+*.log
+
+# Jupyter notebooks checkpoints
+
+.ipynb_checkpoints/
+
+# OS files
+
+.DS_Store
+Thumbs.db
+
+# IDE settings
+
+.vscode/
+.idea/
+
+# Build / distribution
+
+build/
+dist/
+*.egg-info/
+
+# Temporary files
+
+*.tmp
+*.temp
+
+# Large data files (optional)
+
+data/
+datasets/
+
+# Local config files
+
+config_local.py
