@@ -300,7 +300,7 @@ def _check_unique(col_data: pd.Series, rule: dict) -> dict:
     non_null = col_data.dropna()
     duplicates = non_null[non_null.duplicated()]
     dup_count = int(len(duplicates))
-    valid_count = len(non_null) - dup_count
+    valid_count = int(len(non_null)) - dup_count
     passed = dup_count == 0
 
     invalid_vals = duplicates.unique().tolist()[:20]
@@ -313,7 +313,7 @@ def _check_unique(col_data: pd.Series, rule: dict) -> dict:
 def _check_not_null(col_data: pd.Series, rule: dict) -> dict:
     """Check if column has no null values."""
     null_count = int(col_data.isnull().sum())
-    valid_count = len(col_data) - null_count
+    valid_count = int(len(col_data)) - null_count
     passed = null_count == 0
 
     message = f"{null_count} null values found" if not passed else "No null values"
@@ -332,7 +332,7 @@ def _check_range(col_data: pd.Series, rule: dict) -> dict:
         return _create_result(rule, True, 0, len(col_data), "No numeric values to validate")
 
     out_of_range = non_null[(non_null < min_val) | (non_null > max_val)]
-    valid_count = len(non_null) - len(out_of_range)
+    valid_count = int(len(non_null)) - int(len(out_of_range))
     passed = len(out_of_range) == 0
 
     invalid_vals = out_of_range.tolist()[:20]
@@ -365,10 +365,10 @@ def _check_regex(col_data: pd.Series, rule: dict) -> dict:
     try:
         matches = non_null.str.match(pattern, na=False)
         valid_count = int(matches.sum())
-        invalid_count = len(non_null) - valid_count
+        invalid_count = int(len(non_null)) - valid_count
         passed = invalid_count == 0
 
-        invalid_vals = non_null[~matches].tolist()[:20]
+        invalid_vals = non_null[matches == False].tolist()[:20]
         message = (
             f"{invalid_count} values don't match pattern"
             if not passed
@@ -441,9 +441,9 @@ def _check_categorical(col_data: pd.Series, rule: dict) -> dict:
     non_null = col_data.dropna().astype(str)
     allowed_set = set(str(v) for v in allowed)
 
-    invalid_mask = ~non_null.isin(allowed_set)
+    invalid_mask = (non_null.isin(allowed_set) == False)
     invalid_count = int(invalid_mask.sum())
-    valid_count = len(non_null) - invalid_count
+    valid_count = int(len(non_null)) - invalid_count
     passed = invalid_count == 0
 
     invalid_vals = non_null[invalid_mask].unique().tolist()[:20]
@@ -501,7 +501,7 @@ def _check_length(col_data: pd.Series, rule: dict) -> dict:
     lengths = non_null.str.len()
     invalid_mask = (lengths < min_len) | (lengths > max_len)
     invalid_count = int(invalid_mask.sum())
-    valid_count = len(non_null) - invalid_count
+    valid_count = int(len(non_null)) - invalid_count
     passed = invalid_count == 0
 
     invalid_vals = non_null[invalid_mask].tolist()[:20]
@@ -558,7 +558,7 @@ def get_results_summary(results: list) -> dict:
     """Get a summary of validation results."""
     total = len(results)
     passed = sum(1 for r in results if r["passed"])
-    failed = total - passed
+    failed = int(total) - int(passed)
 
     high_severity_failures = sum(
         1 for r in results if not r["passed"] and r["severity"] == "high"

@@ -21,7 +21,6 @@ from modules.score_engine import (
     calculate_quality_score, get_score_color, get_grade_emoji
 )
 from modules.ai_explainer import explain_issues
-from modules.nl_rule_parser import parse_natural_language_rules
 from modules.pdf_report import generate_pdf_report
 
 # ---------------------------------------------------------------------------
@@ -632,6 +631,46 @@ if uploaded_file is not None:
         )
         st.plotly_chart(fig_gauge, use_container_width=True)
 
+        with st.expander("ℹ️ How is this score calculated?"):
+            st.markdown(f"""
+            <div style="font-size:0.875rem; color:{COLORS['text_muted']}; line-height:1.6;">
+                The overall quality score is a <strong>weighted average</strong> of four key dimensions:
+                <br><br>
+                <table style="width:100%; border-collapse: collapse; border: none;">
+                    <tr style="border-bottom: 1px solid {COLORS['border']};">
+                        <td style="padding: 8px 0;"><strong>Dimension</strong></td>
+                        <td style="padding: 8px 0; text-align: center;"><strong>Weight</strong></td>
+                        <td style="padding: 8px 0;"><strong>Description</strong></td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid {COLORS['border']};">
+                        <td style="padding: 8px 0; color: {COLORS['info']};">Null Score</td>
+                        <td style="padding: 8px 0; text-align: center;">25%</td>
+                        <td style="padding: 8px 0;">The inverse of the total missing cells across all columns.</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid {COLORS['border']};">
+                        <td style="padding: 8px 0; color: {COLORS['warning']};">Duplicate Score</td>
+                        <td style="padding: 8px 0; text-align: center;">20%</td>
+                        <td style="padding: 8px 0;">The percentage of unique rows in the dataset.</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid {COLORS['border']};">
+                        <td style="padding: 8px 0; color: {COLORS['success']};">Rule Compliance</td>
+                        <td style="padding: 8px 0; text-align: center;">35%</td>
+                        <td style="padding: 8px 0;">The pass rate of the AI-generated and custom validation rules.</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 8px 0; color: {COLORS['primary_light']};">Completeness</td>
+                        <td style="padding: 8px 0; text-align: center;">20%</td>
+                        <td style="padding: 8px 0;">The ratio of columns that are 100% free of null values.</td>
+                    </tr>
+                </table>
+                <br>
+                <strong>Formula:</strong><br>
+                <code>Final Score = (Null × 0.25) + (Duplicate × 0.20) + (Rules × 0.35) + (Completeness × 0.20)</code>
+                <br><br>
+                The resulting percentage is mapped to a letter grade (A+ to F) to provide a quick assessment of data health.
+            </div>
+            """, unsafe_allow_html=True)
+
         # ==============================================================
         # Section 2 — Dataset Overview
         # ==============================================================
@@ -714,151 +753,196 @@ if uploaded_file is not None:
             )
 
         # ==============================================================
-        # Section 4 — AI Generated Rules
+        # Section 4 — AI Generated Rules (Interactive Editor)
         # ==============================================================
         render_section("AI-Generated Rules", "auto_fix_high")
 
-        st.caption(f"The AI engine generated **{len(rules)}** data quality rules for this dataset.")
+        st.caption(f"The AI engine generated **{len(rules)}** data quality rules. "
+                   f"You can **remove** or **modify** rules below, then re-validate.")
 
-        rules_df = pd.DataFrame([
-            {
-                "Column": r["column"],
-                "Rule Type": r["rule"],
-                "Description": r["description"],
-                "Severity": r["severity"].upper(),
-            }
-            for r in rules
-        ])
-        st.dataframe(rules_df, use_container_width=True, height=280)
+        # Initialize editable rules in session state (only once per analysis)
+        if "editable_rules" not in st.session_state or st.session_state.get("_rules_source_id") != id(rules):
+            st.session_state["editable_rules"] = [
+                {**r, "_enabled": True} for r in rules
+            ]
+            st.session_state["_rules_source_id"] = id(rules)
 
-        # ==============================================================
-        # Section 4b — Custom Rules (Natural Language)
-        # ==============================================================
-        render_section("Custom Rules", "edit_note")
+        editable = st.session_state["editable_rules"]
 
+        valid_rule_types = [
+            "unique", "not_null", "range", "regex", "format",
+            "categorical", "date", "length", "cross_field", "custom",
+        ]
+        severity_options = ["high", "medium", "low"]
+        column_list = list(df.columns)
+
+        # --- Render each rule as an editable card ---
+        for idx, rule in enumerate(editable):
+            col_cb, col_summary = st.columns([0.05, 0.95])
+
+            with col_cb:
+                enabled = st.checkbox(
+                    "keep",
+                    value=rule["_enabled"],
+                    key=f"rule_enable_{idx}",
+                    label_visibility="collapsed",
+                )
+                editable[idx]["_enabled"] = enabled
+
+            with col_summary:
+                sev = rule.get("severity", "medium")
+                sev_ic = severity_icon(sev)
+                status_style = "" if enabled else "opacity:0.4;text-decoration:line-through;"
+                st.markdown(
+                    f'<div style="display:flex;align-items:center;gap:6px;{status_style}">'
+                    f'{sev_ic} '
+                    f'<strong>{rule.get("column", "")}</strong> &middot; '
+                    f'{rule.get("rule", "")} &mdash; '
+                    f'<span style="color:{COLORS["text_muted"]}">{rule.get("description", "")}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+            # Expandable edit form
+            if enabled:
+                with st.expander(f"Edit Rule #{idx + 1}", expanded=False):
+                    ec1, ec2 = st.columns(2)
+                    with ec1:
+                        new_col = st.selectbox(
+                            "Column",
+                            options=column_list,
+                            index=column_list.index(rule["column"]) if rule["column"] in column_list else 0,
+                            key=f"rule_col_{idx}",
+                        )
+                        editable[idx]["column"] = new_col
+
+                        new_type = st.selectbox(
+                            "Rule Type",
+                            options=valid_rule_types,
+                            index=valid_rule_types.index(rule["rule"]) if rule["rule"] in valid_rule_types else 0,
+                            key=f"rule_type_{idx}",
+                        )
+                        editable[idx]["rule"] = new_type
+
+                    with ec2:
+                        new_desc = st.text_input(
+                            "Description",
+                            value=rule.get("description", ""),
+                            key=f"rule_desc_{idx}",
+                        )
+                        editable[idx]["description"] = new_desc
+
+                        new_sev = st.selectbox(
+                            "Severity",
+                            options=severity_options,
+                            index=severity_options.index(rule["severity"]) if rule["severity"] in severity_options else 1,
+                            key=f"rule_sev_{idx}",
+                        )
+                        editable[idx]["severity"] = new_sev
+
+                    # Show extra params based on rule type
+                    if new_type == "range":
+                        rp1, rp2 = st.columns(2)
+                        with rp1:
+                            editable[idx]["min"] = st.number_input(
+                                "Min", value=float(rule.get("min", 0)), key=f"rule_min_{idx}",
+                            )
+                        with rp2:
+                            editable[idx]["max"] = st.number_input(
+                                "Max", value=float(rule.get("max", 0)), key=f"rule_max_{idx}",
+                            )
+                    elif new_type == "regex":
+                        editable[idx]["pattern"] = st.text_input(
+                            "Pattern", value=rule.get("pattern", ""), key=f"rule_pat_{idx}",
+                        )
+                    elif new_type == "length":
+                        lp1, lp2 = st.columns(2)
+                        with lp1:
+                            editable[idx]["min_length"] = st.number_input(
+                                "Min Length", value=int(rule.get("min_length", 0)),
+                                min_value=0, key=f"rule_minl_{idx}",
+                            )
+                        with lp2:
+                            editable[idx]["max_length"] = st.number_input(
+                                "Max Length", value=int(rule.get("max_length", 0)),
+                                min_value=0, key=f"rule_maxl_{idx}",
+                            )
+                    elif new_type == "categorical":
+                        allowed = rule.get("allowed_values", [])
+                        allowed_str = ", ".join(str(v) for v in allowed) if allowed else ""
+                        new_allowed = st.text_input(
+                            "Allowed Values (comma-separated)",
+                            value=allowed_str,
+                            key=f"rule_cat_{idx}",
+                        )
+                        editable[idx]["allowed_values"] = [
+                            v.strip() for v in new_allowed.split(",") if v.strip()
+                        ]
+                    elif new_type == "format":
+                        editable[idx]["format_type"] = st.text_input(
+                            "Format Type (e.g. email, pan, aadhaar)",
+                            value=rule.get("format_type", ""),
+                            key=f"rule_fmt_{idx}",
+                        )
+                    elif new_type == "date":
+                        editable[idx]["format"] = st.text_input(
+                            "Date Format (e.g. %Y-%m-%d)",
+                            value=rule.get("format", ""),
+                            key=f"rule_datefmt_{idx}",
+                        )
+
+        st.markdown("")
+
+        # --- Summary count ---
+        enabled_count = sum(1 for r in editable if r["_enabled"])
+        disabled_count = len(editable) - enabled_count
         st.markdown(
-            f'<p style="font-size:0.85rem;color:{COLORS["text_muted"]};margin-bottom:0.5rem;">'
-            f'Define additional validation rules in plain English. '
-            f'The AI will interpret them and run them against your data.</p>',
+            f'<p style="font-size:0.82rem;color:{COLORS["text_muted"]};">'
+            f'{icon("check_circle", 14, COLORS["success"])} {enabled_count} rules enabled '
+            f'&nbsp;&middot;&nbsp; '
+            f'{icon("cancel", 14, COLORS["error"])} {disabled_count} rules removed</p>',
             unsafe_allow_html=True,
         )
 
-        with st.expander("Example rules you can write", expanded=False):
-            st.markdown(
-                """
-                - `age must be between 18 and 65`
-                - `email column should be a valid email format`
-                - `country should only be USA, UK, India, or Canada`
-                - `pan column must be a valid Indian PAN number`
-                - `signup_date should not be empty`
-                - `customer_id must be unique`
-                - `phone must be a valid Indian mobile number`
-                - `total_spent should be greater than or equal to 0`
-                """
-            )
-
-        nl_input = st.text_area(
-            "Enter your custom rules (one per line)",
-            height=120,
-            placeholder=(
-                "age must be between 18 and 65\n"
-                "email should be a valid email address\n"
-                "country must be one of USA, UK, India, Canada"
-            ),
-            key="nl_rules_input",
-        )
-
-        _, apply_col, _ = st.columns([1, 2, 1])
-        with apply_col:
-            apply_custom = st.button(
-                "Apply Custom Rules",
+        # --- Re-validate button ---
+        _, revalidate_col, _ = st.columns([1, 2, 1])
+        with revalidate_col:
+            revalidate_clicked = st.button(
+                "Re-validate with Modified Rules",
                 type="primary",
                 use_container_width=True,
-                disabled=(not nl_input or not nl_input.strip()),
+                key="revalidate_btn",
             )
 
-        # Process custom rules
-        if apply_custom and nl_input and nl_input.strip():
-            with st.spinner("Parsing and validating custom rules..."):
-                parsed = parse_natural_language_rules(nl_input.strip(), df)
-                st.session_state["custom_parsed"] = parsed
+        if revalidate_clicked:
+            # Build final rule list (enabled only, strip internal keys)
+            final_rules = []
+            for r in editable:
+                if r["_enabled"]:
+                    clean = {k: v for k, v in r.items() if not k.startswith("_")}
+                    final_rules.append(clean)
 
-        if "custom_parsed" in st.session_state:
-            parsed = st.session_state["custom_parsed"]
-            custom_rules = parsed["rules"]
-            parse_errors = parsed["errors"]
-
-            if parse_errors:
-                for err in parse_errors:
-                    st.warning(err)
-
-            if custom_rules:
-                st.markdown(
-                    f'<p style="font-size:0.85rem;color:{COLORS["text"]};'
-                    f'margin:0.75rem 0 0.4rem 0;font-weight:600;">'
-                    f'Parsed {len(custom_rules)} custom rule(s)</p>',
-                    unsafe_allow_html=True,
-                )
-
-                custom_rules_df = pd.DataFrame([
-                    {
-                        "Column": r["column"],
-                        "Rule Type": r["rule"],
-                        "Description": r["description"],
-                        "Severity": r["severity"].upper(),
-                    }
-                    for r in custom_rules
-                ])
-                st.dataframe(custom_rules_df, use_container_width=True)
-
-                # Validate custom rules
-                custom_results = validate_rules(df, custom_rules)
-
-                st.markdown(
-                    f'<p style="font-size:0.85rem;color:{COLORS["text"]};'
-                    f'margin:0.75rem 0 0.4rem 0;font-weight:600;">'
-                    f'Custom Rule Results</p>',
-                    unsafe_allow_html=True,
-                )
-
-                for result in custom_results:
-                    cls = "pass" if result["passed"] else "fail"
-                    status_ic = icon(
-                        "check_circle" if result["passed"] else "cancel",
-                        16,
-                        COLORS["success"] if result["passed"] else COLORS["error"],
-                    )
-                    sev_ic = severity_icon(result["severity"])
-                    st.markdown(f"""
-                    <div class="rule-row {cls}">
-                        {status_ic}
-                        <div class="rule-body">
-                            <strong>{result['column']}</strong>
-                            &middot; {result['rule_type']}
-                            {sev_ic}
-                            &mdash; {result['description']}<br>
-                            <span class="rule-meta">Pass rate: {result['pass_rate']}% &middot; {result['message']}</span>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                    if not result["passed"] and result.get("invalid_values"):
-                        with st.expander(f"View invalid values  |  {result['column']}"):
-                            st.code(str(result["invalid_values"][:15]))
-
-                # Merge custom results into main validation
-                validation_results = validation_results + custom_results
+            with st.spinner("Re-validating with modified rules..."):
+                validation_results = validate_rules(df, final_rules)
                 results_summary = get_results_summary(validation_results)
+                quality_scores = calculate_quality_score(df, profile, validation_results)
+                # Refresh AI explanations for the new validation results
+                ai_insights = explain_issues(validation_results, quality_scores)
 
-                # Recalculate scores with custom rules included
-                quality_scores = calculate_quality_score(
-                    df, profile, validation_results
-                )
-                score = quality_scores["overall_score"]
-                grade = quality_scores["grade"]
+            # Update session state
+            res["rules"] = final_rules
+            res["validation_results"] = validation_results
+            res["results_summary"] = results_summary
+            res["quality_scores"] = quality_scores
+            res["ai_insights"] = ai_insights
+            st.session_state["analysis_results"] = res
 
-            elif not parse_errors:
-                st.info("No rules could be parsed. Try rephrasing.")
+            rules = final_rules
+            score = quality_scores["overall_score"]
+            grade = quality_scores["grade"]
+
+            st.success(f"Re-validated with {len(final_rules)} rules. New score: **{score}%** (Grade {grade})")
+            st.rerun()
 
         # ==============================================================
         # Section 5 — Validation Results

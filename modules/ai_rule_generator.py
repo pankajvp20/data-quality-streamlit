@@ -8,7 +8,7 @@ domain-specific format validators (PAN, Aadhaar, GSTIN, IFSC, etc.).
 import json
 import re
 import pandas as pd
-from configs.gemini_config import get_gemini_model
+from configs.gemini_config import get_gemini_model, generate_with_retry
 from modules.rule_engine import NAMED_PATTERNS
 
 

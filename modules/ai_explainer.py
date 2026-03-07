@@ -3,7 +3,7 @@ AI Explainer Module
 Uses Gemini to explain anomalies and data quality issues.
 """
 import json
-from configs.gemini_config import get_gemini_model
+from configs.gemini_config import get_gemini_model, generate_with_retry
 
 
 def explain_issues(validation_results: list, quality_scores: dict) -> list:

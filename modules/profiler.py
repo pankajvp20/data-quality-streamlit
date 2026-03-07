@@ -108,7 +108,7 @@ def _compute_null_analysis(df: pd.DataFrame) -> dict:
         "columns_with_nulls": [col for col, count in null_counts.items() if int(count) > 0],
         "complete_columns": [col for col, count in null_counts.items() if int(count) == 0],
         "rows_with_any_null": int(df.isnull().any(axis=1).sum()),
-        "complete_rows": int((~df.isnull().any(axis=1)).sum()),
+        "complete_rows": int((df.isnull().any(axis=1) == False).sum()),
     }
 
 
@@ -120,19 +120,27 @@ def _compute_duplicate_analysis(df: pd.DataFrame) -> dict:
     return {
         "total_duplicates": dup_count,
         "duplicate_percentage": round((dup_count / row_count) * 100, 2) if row_count > 0 else 0,
-        "unique_rows": row_count - dup_count,
+        "unique_rows": int(row_count) - int(dup_count),
     }
 
 
 def get_null_distribution(df: pd.DataFrame) -> pd.DataFrame:
     """Get null value distribution for visualization."""
-    null_sums = df.isnull().sum()
-    row_count = len(df)
+    null_sums_int = df.isnull().sum().astype(int)
+    row_count = int(len(df))
+    
+    if row_count > 0:
+        null_percentages = ((null_sums_int / row_count) * 100).round(2).values
+        non_null_counts = null_sums_int.rsub(row_count).values
+    else:
+        null_percentages = np.zeros(len(df.columns))
+        non_null_counts = np.zeros(len(df.columns), dtype=int)
+
     null_data = pd.DataFrame({
         "Column": df.columns,
-        "Null Count": null_sums.values.astype(int),
-        "Null %": ((null_sums / row_count) * 100).round(2).values if row_count > 0 else 0,
-        "Non-Null Count": (row_count - null_sums).values.astype(int),
+        "Null Count": null_sums_int.values,
+        "Null %": null_percentages,
+        "Non-Null Count": non_null_counts,
     })
     return null_data.sort_values("Null Count", ascending=False)
 

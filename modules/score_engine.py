@@ -55,8 +55,8 @@ def calculate_quality_score(df: pd.DataFrame, profile: dict, validation_results:
     }
     
     component_scores = {
-        "null_score": round((1 - null_rate) * 100, 2),
-        "duplicate_score": round((1 - duplicate_rate) * 100, 2),
+        "null_score": round((1.0 - float(null_rate)) * 100, 2),
+        "duplicate_score": round((1.0 - float(duplicate_rate)) * 100, 2),
         "rule_score": round(rule_pass_rate * 100, 2),
         "completeness_score": round(completeness_rate * 100, 2),
     }
@@ -82,7 +82,7 @@ def calculate_quality_score(df: pd.DataFrame, profile: dict, validation_results:
             "completeness_rate": round(completeness_rate * 100, 2),
             "total_rules": total_rules,
             "rules_passed": rules_passed,
-            "rules_failed": total_rules - rules_passed,
+            "rules_failed": int(total_rules) - int(rules_passed),
         }
     }
 
